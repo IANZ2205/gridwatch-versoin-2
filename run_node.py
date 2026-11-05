@@ -4,10 +4,6 @@ Usage:
     python run_node.py A                # resolves to configs/node_a.json
     python run_node.py B
     python run_node.py C
-    python run_node.py path/to/custom.json
-
-Step 2 behaviour: load + validate the config and print a summary.
-The HTTP server and replication loop arrive in later steps.
 """
 
 from __future__ import annotations
@@ -15,6 +11,9 @@ from __future__ import annotations
 import sys
 
 from core.config import ConfigError, describe, load_config, resolve_config_path
+from core.db import Database
+from core.hlc import HybridLogicalClock
+from core.api import create_server
 
 
 def main(argv: list[str]) -> int:
@@ -33,10 +32,27 @@ def main(argv: list[str]) -> int:
         return 1
 
     print(describe(cfg))
+    
+    # 1. Initialize Database
+    db = Database(cfg.db_path)
+    
+    # 2. Initialize HLC
+    hlc = HybridLogicalClock()
+    
+    # 3. Create and start Server
+    server = create_server(cfg, db, hlc)
+    print(f"\n[SERVER] Node {cfg.node_id} is running. Press Ctrl+C to stop.\n")
+    
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+    finally:
+        server.server_close()
+        db.close()
+        
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))
-
-
