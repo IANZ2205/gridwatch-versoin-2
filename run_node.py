@@ -1,10 +1,4 @@
-"""GridWatch node entry point.
-
-Usage:
-    python run_node.py A                # resolves to configs/node_a.json
-    python run_node.py B
-    python run_node.py C
-"""
+"""GridWatch node entry point."""
 
 from __future__ import annotations
 
@@ -14,6 +8,7 @@ from core.config import ConfigError, describe, load_config, resolve_config_path
 from core.db import Database
 from core.hlc import HybridLogicalClock
 from core.api import create_server
+from core.replication import Replicator
 
 
 def main(argv: list[str]) -> int:
@@ -39,7 +34,11 @@ def main(argv: list[str]) -> int:
     # 2. Initialize HLC
     hlc = HybridLogicalClock()
     
-    # 3. Create and start Server
+    # 3. Start Replication Background Thread
+    replicator = Replicator(cfg, db, hlc)
+    replicator.start()
+    
+    # 4. Create and start Server
     server = create_server(cfg, db, hlc)
     print(f"\n[SERVER] Node {cfg.node_id} is running. Press Ctrl+C to stop.\n")
     
@@ -48,6 +47,7 @@ def main(argv: list[str]) -> int:
     except KeyboardInterrupt:
         print("\nShutting down...")
     finally:
+        replicator.stop()
         server.server_close()
         db.close()
         

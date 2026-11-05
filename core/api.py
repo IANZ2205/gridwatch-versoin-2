@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
 
 from core.db import Database
 from core.hlc import HybridLogicalClock
@@ -17,7 +18,6 @@ def _now_iso() -> str:
 
 
 class APIHandler(BaseHTTPRequestHandler):
-    # Access the database and clock via self.server.app_state
     @property
     def db(self) -> Database:
         return self.server.app_state["db"]
@@ -31,8 +31,7 @@ class APIHandler(BaseHTTPRequestHandler):
         return self.server.app_state["config"]
 
     def log_message(self, format, *args):
-        # Suppress default logging to keep console clean during demos
-        pass
+        pass # Keep console clean
 
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
@@ -43,21 +42,31 @@ class APIHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/api/health":
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/health":
             self._send_json(200, {
                 "status": "ok",
                 "node_id": self.config.node_id,
                 "port": self.config.port,
                 "event_count": self.db.event_count()
             })
-        elif self.path == "/api/events":
+        elif path == "/api/events":
             events = self.db.list_events(limit=100)
+            self._send_json(200, {"events": events})
+        elif path == "/api/replication/events":
+            # Peer is asking for our events to sync
+            events = self.db.list_events(limit=10000)
             self._send_json(200, {"events": events})
         else:
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        if self.path == "/api/reports":
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/reports":
             content_length = int(self.headers.get("Content-Length", 0))
             if content_length == 0:
                 self._send_json(400, {"error": "Empty body"})
@@ -69,17 +78,14 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid JSON"})
                 return
 
-            # Check for idempotency (client-supplied UUID)
             idem_key = self.headers.get("X-Idempotency-Key") or body.get("idempotency_key")
             if idem_key:
                 existing_eid = self.db.get_idempotency(idem_key)
                 if existing_eid:
-                    # Return the already-created event without making a duplicate
                     existing_event = self.db.get_event(existing_eid)
                     self._send_json(200, {"status": "duplicate", "event": existing_event})
                     return
 
-            # Create the event
             event_id = str(uuid.uuid4())
             hlc_time, hlc_counter = self.hlc.now()
             
@@ -91,7 +97,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 "event_type": body.get("event_type", "POWER_LOST"),
                 "area_id": body.get("area_id", "Unknown"),
                 "source_type": body.get("source_type", "MANUAL"),
-                "payload": body.get("payload", {}),
+                "payload": json.dumps(body.get("payload", {})),
                 "recorded_at": body.get("recorded_at", _now_iso()),
                 "received_at": _now_iso()
             }
@@ -102,6 +108,29 @@ class APIHandler(BaseHTTPRequestHandler):
                 self.db.record_idempotency(idem_key, "API", event_id)
 
             self._send_json(201, {"status": "created", "event": event})
+            
+        elif path == "/api/replication/events":
+            # Peer is pushing events to us
+            content_length = int(self.headers.get("Content-Length", 0))
+            if content_length == 0:
+                self._send_json(400, {"error": "Empty body"})
+                return
+            
+            try:
+                body = json.loads(self.rfile.read(content_length))
+                incoming_events = body.get("events", [])
+            except json.JSONDecodeError:
+                self._send_json(400, {"error": "Invalid JSON"})
+                return
+            
+            inserted = 0
+            for ev in incoming_events:
+                if self.db.insert_event(ev):
+                    inserted += 1
+                    # Update our HLC based on the remote event's time
+                    self.hlc.receive(int(ev["hlc_time"]), int(ev["hlc_counter"]))
+            
+            self._send_json(200, {"status": "ok", "inserted": inserted})
         else:
             self._send_json(404, {"error": "Not found"})
 
