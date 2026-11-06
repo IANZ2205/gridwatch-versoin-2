@@ -38,10 +38,9 @@ def main(argv: list[str]) -> int:
     replicator = Replicator(cfg, db, hlc)
     replicator.start()
     
-    # 4. Create and start Server
+       # 4. Create and start Server
     server = create_server(cfg, db, hlc)
-    print(f"\n[SERVER] Node {cfg.node_id} is running. Press Ctrl+C to stop.\n")
-    
+    server.app_state["logs"] = [] # <-- Add this line
     try:
         server.serve_forever()
     except KeyboardInterrupt:

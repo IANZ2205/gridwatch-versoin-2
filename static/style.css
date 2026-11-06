@@ -1,3 +1,5 @@
+.page { display: none; }
+.page.active { display: block; }
 :root {
     --bg-color: #f4f7f6;
     --sidebar-bg: #1a2332;

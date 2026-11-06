@@ -149,3 +149,49 @@ class Database:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) AS n FROM events").fetchone()
         return int(row["n"])
+    def get_derived_status(self) -> dict:
+        """Derive the current power state for each area based on event history."""
+        with self._lock:
+            # Get all events ordered by time
+            rows = self._conn.execute(
+                "SELECT area_id, event_type FROM events ORDER BY hlc_time ASC, hlc_counter ASC"
+            ).fetchall()
+            
+        areas = {}
+        # We'll use a simple rule: 
+        # - Start with UNKNOWN.
+        # - 3+ consecutive POWER_LOST = CONFIRMED OUT
+        # - 1-2 POWER_LOST = SUSPECTED
+        # - POWER_RESTORED = OPERATIONAL
+        
+        # First, group events by area
+        area_events = {}
+        for r in rows:
+            area = r["area_id"]
+            if area not in area_events:
+                area_events[area] = []
+            area_events[area].append(r["event_type"])
+            
+        for area, events in area_events.items():
+            lost_count = 0
+            status = "UNKNOWN"
+            
+            # Look at the most recent events to determine state
+            for ev_type in reversed(events):
+                if ev_type == "POWER_RESTORED":
+                    status = "OPERATIONAL"
+                    break
+                elif ev_type == "POWER_LOST":
+                    lost_count += 1
+                    if lost_count >= 3:
+                        status = "CONFIRMED OUT"
+                        break
+                    else:
+                        status = "SUSPECTED"
+            
+            areas[area] = {
+                "status": status,
+                "event_count": len(events)
+            }
+            
+        return areas

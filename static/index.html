@@ -9,9 +9,10 @@
 <body>
     <div class="sidebar">
         <h2>⚡ GridWatch</h2>
-        <div class="nav-item active">Overview</div>
-        <div class="nav-item">Cluster Monitor</div>
-        <div class="nav-item">Replication Explorer</div>
+        <div class="nav-item active" data-target="page-overview">Overview</div>
+        <div class="nav-item" data-target="page-cluster">Cluster Monitor</div>
+        <div class="nav-item" data-target="page-replication">Replication Explorer</div>
+                <div class="nav-item" data-target="page-admin" style="color: #ef4444;">⚠️ Failure Lab</div>
     </div>
 
     <div class="main-content">
@@ -22,52 +23,108 @@
             </div>
         </header>
 
-        <div class="kpi-container">
-            <div class="kpi-card">
-                <h3>Local Events</h3>
-                <p id="event-count">0</p>
+        <!-- OVERVIEW PAGE -->
+        <div id="page-overview" class="page active">
+            <div class="kpi-container">
+                <div class="kpi-card">
+                    <h3>Local Events</h3>
+                    <p id="event-count">0</p>
+                </div>
+                <div class="kpi-card">
+                    <h3>Replication</h3>
+                    <p>Active</p>
+                </div>
             </div>
-            <div class="kpi-card">
-                <h3>Replication</h3>
-                <p>Active</p>
+
+            <div class="panels">
+                <div class="panel">
+                    <h3>Report Outage</h3>
+                    <form id="report-form">
+                        <div class="form-group">
+                            <label>Area</label>
+                            <input type="text" id="area" required value="Wandegeya">
+                        </div>
+                        <div class="form-group">
+                            <label>Event Type</label>
+                            <select id="event-type">
+                                <option value="POWER_LOST">Power Lost</option>
+                                <option value="POWER_RESTORED">Power Restored</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn-primary">Submit Report</button>
+                    </form>
+                    <div id="form-message" class="message"></div>
+                </div>
+
+                <div class="panel">
+                    <h3>Recent Events</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Time (HLC)</th>
+                                <th>Node</th>
+                                <th>Type</th>
+                                <th>Area</th>
+                            </tr>
+                        </thead>
+                        <tbody id="events-table-body"></tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
-        <div class="panels">
-            <div class="panel">
-                <h3>Report Outage</h3>
-                <form id="report-form">
-                    <div class="form-group">
-                        <label>Area</label>
-                        <input type="text" id="area" required value="Wandegeya">
-                    </div>
-                    <div class="form-group">
-                        <label>Event Type</label>
-                        <select id="event-type">
-                            <option value="POWER_LOST">Power Lost</option>
-                            <option value="POWER_RESTORED">Power Restored</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="btn-primary">Submit Report</button>
-                </form>
-                <div id="form-message" class="message"></div>
+        <!-- CLUSTER MONITOR PAGE -->
+        <div id="page-cluster" class="page">
+            <h2 style="margin-bottom: 20px;">Cluster Health</h2>
+            <div class="node-grid" id="cluster-grid">
+                <!-- Node cards injected here -->
             </div>
+        </div>
 
+        <!-- REPLICATION EXPLORER PAGE -->
+        <div id="page-replication" class="page">
+            <h2 style="margin-bottom: 20px;">Replication Explorer</h2>
             <div class="panel">
-                <h3>Recent Events</h3>
                 <table>
                     <thead>
                         <tr>
-                            <th>Time (HLC)</th>
-                            <th>Node</th>
-                            <th>Type</th>
+                            <th>Event ID</th>
+                            <th>Origin</th>
                             <th>Area</th>
+                            <th>Type</th>
+                            <th style="text-align:center">Node A</th>
+                            <th style="text-align:center">Node B</th>
+                            <th style="text-align:center">Node C</th>
                         </tr>
                     </thead>
-                    <tbody id="events-table-body">
-                        <!-- Events will be injected here -->
+                    <tbody id="replication-table-body">
+                        <!-- Matrix injected here -->
                     </tbody>
                 </table>
+            </div>
+        </div>
+                <!-- FAILURE LAB PAGE -->
+        <div id="page-admin" class="page">
+            <h2 style="margin-bottom: 20px;">Failure Simulation Laboratory</h2>
+            
+            <div class="panels" style="grid-template-columns: 1fr 1fr;">
+                <div class="panel">
+                    <h3>Admin Controls</h3>
+                    <p style="margin-bottom: 20px; font-size: 14px; color: #666;">
+                        Clicking these buttons will send an HTTP request to the target node, forcing it to crash. 
+                        Watch the Cluster Monitor to see the failover in action.
+                    </p>
+                    <button onclick="killNode('A')" class="btn-primary" style="background: var(--danger); margin-bottom: 10px;">🔴 Kill Node A</button>
+                    <button onclick="killNode('B')" class="btn-primary" style="background: var(--danger); margin-bottom: 10px;">🔴 Kill Node B</button>
+                    <button onclick="killNode('C')" class="btn-primary" style="background: var(--danger);">🔴 Kill Node C</button>
+                </div>
+
+                <div class="panel">
+                    <h3>Node Event Logs</h3>
+                    <div id="log-viewer" style="background: #1a2332; color: #10b981; font-family: monospace; padding: 15px; border-radius: 6px; height: 250px; overflow-y: auto; font-size: 12px; line-height: 1.5;">
+                        <div style="color: #a0abc0;">Waiting for logs...</div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

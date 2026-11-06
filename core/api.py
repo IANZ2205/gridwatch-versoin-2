@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import uuid
+import os
+import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -32,6 +35,12 @@ class APIHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass # Keep console clean
+
+    def _log(self, msg: str):
+        if "logs" in self.server.app_state:
+            ts = datetime.now().strftime("%H:%M:%S")
+            self.server.app_state["logs"].insert(0, f"[{ts}] {msg}")
+            self.server.app_state["logs"] = self.server.app_state["logs"][:50]
 
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data).encode("utf-8")
@@ -76,6 +85,10 @@ class APIHandler(BaseHTTPRequestHandler):
         elif path == "/api/events":
             events = self.db.list_events(limit=100)
             self._send_json(200, {"events": events})
+        elif path == "/api/status":
+            self._send_json(200, {"areas": self.db.get_derived_status()})
+        elif path == "/api/logs":
+            self._send_json(200, {"logs": self.server.app_state.get("logs", [])})
         elif path == "/api/replication/events":
             events = self.db.list_events(limit=10000)
             self._send_json(200, {"events": events})
@@ -133,6 +146,7 @@ class APIHandler(BaseHTTPRequestHandler):
             if idem_key:
                 self.db.record_idempotency(idem_key, "API", event_id)
 
+            self._log(f"Accepted report from {event['area_id']} ({event['event_type']})")
             self._send_json(201, {"status": "created", "event": event})
             
         elif path == "/api/replication/events":
@@ -154,7 +168,19 @@ class APIHandler(BaseHTTPRequestHandler):
                     inserted += 1
                     self.hlc.receive(int(ev["hlc_time"]), int(ev["hlc_counter"]))
             
+            if inserted > 0:
+                self._log(f"Synced {inserted} events from a peer")
             self._send_json(200, {"status": "ok", "inserted": inserted})
+            
+        elif path == "/api/admin/kill":
+            self._log("ADMIN: Received kill command! Shutting down...")
+            self._send_json(200, {"status": "dying"})
+            
+            def crash():
+                time.sleep(0.5) # Give the HTTP response time to send
+                os._exit(1)     # Forcefully kill the Python process
+                
+            threading.Thread(target=crash).start()
         else:
             self._send_json(404, {"error": "Not found"})
 
