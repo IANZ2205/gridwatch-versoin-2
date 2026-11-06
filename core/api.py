@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 
 from core.db import Database
 from core.hlc import HybridLogicalClock
@@ -37,9 +37,30 @@ class APIHandler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Idempotency-Key")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _serve_file(self, filepath: str, content_type: str):
+        try:
+            with open(filepath, "rb") as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+        except FileNotFoundError:
+            self._send_json(404, {"error": "File not found"})
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Idempotency-Key")
+        self.end_headers()
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -56,9 +77,14 @@ class APIHandler(BaseHTTPRequestHandler):
             events = self.db.list_events(limit=100)
             self._send_json(200, {"events": events})
         elif path == "/api/replication/events":
-            # Peer is asking for our events to sync
             events = self.db.list_events(limit=10000)
             self._send_json(200, {"events": events})
+        elif path == "/" or path == "/index.html":
+            self._serve_file("static/index.html", "text/html")
+        elif path == "/style.css":
+            self._serve_file("static/style.css", "text/css")
+        elif path == "/app.js":
+            self._serve_file("static/app.js", "application/javascript")
         else:
             self._send_json(404, {"error": "Not found"})
 
@@ -110,7 +136,6 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(201, {"status": "created", "event": event})
             
         elif path == "/api/replication/events":
-            # Peer is pushing events to us
             content_length = int(self.headers.get("Content-Length", 0))
             if content_length == 0:
                 self._send_json(400, {"error": "Empty body"})
@@ -127,7 +152,6 @@ class APIHandler(BaseHTTPRequestHandler):
             for ev in incoming_events:
                 if self.db.insert_event(ev):
                     inserted += 1
-                    # Update our HLC based on the remote event's time
                     self.hlc.receive(int(ev["hlc_time"]), int(ev["hlc_counter"]))
             
             self._send_json(200, {"status": "ok", "inserted": inserted})

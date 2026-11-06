@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GridWatch - Distributed Power Monitor</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="sidebar">
+        <h2>⚡ GridWatch</h2>
+        <div class="nav-item active">Overview</div>
+        <div class="nav-item">Cluster Monitor</div>
+        <div class="nav-item">Replication Explorer</div>
+    </div>
+
+    <div class="main-content">
+        <header>
+            <div class="status-bar">
+                <span id="connection-status" class="status-badge status-ok">Connected</span>
+                <span id="node-info">Node: ...</span>
+            </div>
+        </header>
+
+        <div class="kpi-container">
+            <div class="kpi-card">
+                <h3>Local Events</h3>
+                <p id="event-count">0</p>
+            </div>
+            <div class="kpi-card">
+                <h3>Replication</h3>
+                <p>Active</p>
+            </div>
+        </div>
+
+        <div class="panels">
+            <div class="panel">
+                <h3>Report Outage</h3>
+                <form id="report-form">
+                    <div class="form-group">
+                        <label>Area</label>
+                        <input type="text" id="area" required value="Wandegeya">
+                    </div>
+                    <div class="form-group">
+                        <label>Event Type</label>
+                        <select id="event-type">
+                            <option value="POWER_LOST">Power Lost</option>
+                            <option value="POWER_RESTORED">Power Restored</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn-primary">Submit Report</button>
+                </form>
+                <div id="form-message" class="message"></div>
+            </div>
+
+            <div class="panel">
+                <h3>Recent Events</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time (HLC)</th>
+                            <th>Node</th>
+                            <th>Type</th>
+                            <th>Area</th>
+                        </tr>
+                    </thead>
+                    <tbody id="events-table-body">
+                        <!-- Events will be injected here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
