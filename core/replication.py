@@ -1,16 +1,12 @@
-"""Background replication loop for GridWatch.
-
-Every N seconds, pull events from each peer and insert any we are missing.
-SQLite's PRIMARY KEY on event_id makes this naturally idempotent.
-"""
+"""Background replication loop for GridWatch."""
 
 from __future__ import annotations
 
 import json
 import threading
-import time
 import urllib.request
-import urllib.error
+import hmac
+import hashlib
 
 from core.config import NodeConfig
 from core.db import Database
@@ -37,33 +33,54 @@ class Replicator(threading.Thread):
             self._stop_event.wait(self.config.replication_interval_sec)
 
     def _sync_with_peer(self, base_url: str, peer_id: str) -> None:
-        # 1. Fetch events from the peer
         url = f"{base_url}/api/replication/events"
+        
+        # 1. Fetch events from the peer (Pull)
         try:
             req = urllib.request.Request(url, method="GET")
             with urllib.request.urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception:
-            # Peer unreachable; try again next cycle
-            return
+            return # Peer unreachable
 
         remote_events = data.get("events", [])
-        if not remote_events:
-            return
-
-        # 2. Find events we don't have yet
-        local_ids = self.db.all_event_ids()
-        missing = [ev for ev in remote_events if ev["event_id"] not in local_ids]
         
-        if not missing:
-            return
-
-        # 3. Push them into our own DB (dedupe is automatic via PRIMARY KEY)
+        # 2. Insert missing events locally
+        local_ids = self.db.all_event_ids()
+        remote_ids = {ev["event_id"] for ev in remote_events}
+        
         inserted = 0
-        for ev in missing:
-            if self.db.insert_event(ev):
-                inserted += 1
-                self.hlc.receive(int(ev["hlc_time"]), int(ev["hlc_counter"]))
-                
+        for ev in remote_events:
+            if ev["event_id"] not in local_ids:
+                if self.db.insert_event(ev):
+                    inserted += 1
+                    self.hlc.receive(int(ev["hlc_time"]), int(ev["hlc_counter"]))
+                    
         if inserted > 0:
             print(f"[REPL] Pulled {inserted} event(s) from Node {peer_id}")
+
+        # 3. Push events the peer is missing (with HMAC signature)
+        missing_for_peer = [self.db.get_event(eid) for eid in local_ids if eid not in remote_ids]
+        
+        if not missing_for_peer:
+            return
+
+        push_payload = json.dumps({"events": missing_for_peer}).encode('utf-8')
+        secret = self.config.peer_secret.encode('utf-8')
+        signature = hmac.new(secret, push_payload, hashlib.sha256).hexdigest()
+        
+        try:
+            req = urllib.request.Request(
+                url,
+                data=push_payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Peer-Signature": signature
+                },
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                pass
+            print(f"[REPL] Pushed {len(missing_for_peer)} event(s) to Node {peer_id}")
+        except Exception as e:
+            pass

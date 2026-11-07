@@ -5,8 +5,12 @@ from __future__ import annotations
 import json
 import uuid
 import os
+import hmac
+import hashlib
 import threading
 import time
+import subprocess
+import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -34,7 +38,7 @@ class APIHandler(BaseHTTPRequestHandler):
         return self.server.app_state["config"]
 
     def log_message(self, format, *args):
-        pass # Keep console clean
+        pass  # Keep console clean
 
     def _log(self, msg: str):
         if "logs" in self.server.app_state:
@@ -149,14 +153,57 @@ class APIHandler(BaseHTTPRequestHandler):
             self._log(f"Accepted report from {event['area_id']} ({event['event_type']})")
             self._send_json(201, {"status": "created", "event": event})
             
-        elif path == "/api/replication/events":
+        elif path == "/api/incidents/acknowledge":
             content_length = int(self.headers.get("Content-Length", 0))
             if content_length == 0:
                 self._send_json(400, {"error": "Empty body"})
                 return
-            
+
             try:
                 body = json.loads(self.rfile.read(content_length))
+            except json.JSONDecodeError:
+                self._send_json(400, {"error": "Invalid JSON"})
+                return
+
+            event_id = str(uuid.uuid4())
+            hlc_time, hlc_counter = self.hlc.now()
+            
+            event = {
+                "event_id": event_id,
+                "origin_node": self.config.node_id,
+                "hlc_time": hlc_time,
+                "hlc_counter": hlc_counter,
+                "event_type": "INCIDENT_ACKNOWLEDGED",
+                "area_id": body.get("area_id", "Unknown"),
+                "source_type": "OPERATOR",
+                "payload": json.dumps({"message": "Operator acknowledged the outage"}),
+                "recorded_at": _now_iso(),
+                "received_at": _now_iso()
+            }
+
+            self.db.insert_event(event)
+            self._log(f"Operator ACKNOWLEDGED incident in {event['area_id']}")
+            self._send_json(201, {"status": "updated", "event": event})
+            
+        elif path == "/api/replication/events":
+            client_sig = self.headers.get("X-Peer-Signature")
+            if not client_sig:
+                self._send_json(401, {"error": "Missing signature"})
+                return
+                
+            content_length = int(self.headers.get("Content-Length", 0))
+            body_bytes = self.rfile.read(content_length)
+            
+            secret = self.config.peer_secret.encode('utf-8')
+            expected_sig = hmac.new(secret, body_bytes, hashlib.sha256).hexdigest()
+            
+            if not hmac.compare_digest(client_sig, expected_sig):
+                self._send_json(403, {"error": "Invalid signature"})
+                self._log("SECURITY: Rejected unauthorized replication attempt!")
+                return
+                
+            try:
+                body = json.loads(body_bytes)
                 incoming_events = body.get("events", [])
             except json.JSONDecodeError:
                 self._send_json(400, {"error": "Invalid JSON"})
@@ -172,13 +219,31 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._log(f"Synced {inserted} events from a peer")
             self._send_json(200, {"status": "ok", "inserted": inserted})
             
+        elif path == "/api/admin/start":
+            content_length = int(self.headers.get("Content-Length", 0))
+            try:
+                body = json.loads(self.rfile.read(content_length))
+                target_node = body.get("node_id")
+            except:
+                self._send_json(400, {"error": "Invalid body"})
+                return
+
+            self._log(f"ADMIN: Received start command for Node {target_node}")
+            self._send_json(200, {"status": "starting"})
+            
+            def spawn_node():
+                time.sleep(0.5)
+                subprocess.Popen([sys.executable, "run_node.py", target_node], creationflags=subprocess.CREATE_NEW_CONSOLE)
+            
+            threading.Thread(target=spawn_node).start()
+
         elif path == "/api/admin/kill":
             self._log("ADMIN: Received kill command! Shutting down...")
             self._send_json(200, {"status": "dying"})
             
             def crash():
-                time.sleep(0.5) # Give the HTTP response time to send
-                os._exit(1)     # Forcefully kill the Python process
+                time.sleep(0.5)
+                os._exit(1)
                 
             threading.Thread(target=crash).start()
         else:
