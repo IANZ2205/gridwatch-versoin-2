@@ -30,3 +30,8 @@ Open a browser and navigate to:
 ### 3. Run the Automated Load Test
 To verify concurrency and eventual consistency, open a 4th terminal and run:
 `python scripts/smoke_test.py`
+## Failure Lab & Admin Panel
+The system includes a built-in Administration panel accessible via the UI. 
+- You can force-kill any node process.
+- You can spawn a new node process directly from the browser (uses `subprocess.Popen`).
+- HMAC-SHA256 signatures protect the replication endpoint from unauthorized access.

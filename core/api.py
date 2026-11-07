@@ -93,9 +93,16 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"areas": self.db.get_derived_status()})
         elif path == "/api/logs":
             self._send_json(200, {"logs": self.server.app_state.get("logs", [])})
+            
         elif path == "/api/replication/events":
+            # Check for network partition
+            if self.server.app_state.get("is_partitioned"):
+                self._send_json(503, {"error": "Network Partitioned"})
+                return
+                
             events = self.db.list_events(limit=10000)
             self._send_json(200, {"events": events})
+            
         elif path == "/" or path == "/index.html":
             self._serve_file("static/index.html", "text/html")
         elif path == "/style.css":
@@ -186,6 +193,11 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(201, {"status": "updated", "event": event})
             
         elif path == "/api/replication/events":
+            # Check for network partition
+            if self.server.app_state.get("is_partitioned"):
+                self._send_json(503, {"error": "Network Partitioned"})
+                return
+                
             client_sig = self.headers.get("X-Peer-Signature")
             if not client_sig:
                 self._send_json(401, {"error": "Missing signature"})
@@ -236,6 +248,12 @@ class APIHandler(BaseHTTPRequestHandler):
                 subprocess.Popen([sys.executable, "run_node.py", target_node], creationflags=subprocess.CREATE_NEW_CONSOLE)
             
             threading.Thread(target=spawn_node).start()
+
+        elif path == "/api/admin/partition":
+            self.server.app_state["is_partitioned"] = not self.server.app_state.get("is_partitioned", False)
+            state = "ISOLATED" if self.server.app_state["is_partitioned"] else "CONNECTED"
+            self._log(f"ADMIN: Node is now {state} from the cluster.")
+            self._send_json(200, {"status": state})
 
         elif path == "/api/admin/kill":
             self._log("ADMIN: Received kill command! Shutting down...")

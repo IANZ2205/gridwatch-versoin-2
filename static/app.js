@@ -119,8 +119,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const card = document.createElement('div');
             card.className = `node-card ${node.online ? 'online' : 'offline'}`;
             
-            const actionBtn = node.online 
-                ? `<button class="btn-kill" onclick="killNode('${node.id}')">🔴 Kill Node</button>`
+                        const actionBtn = node.online 
+                ? `<button class="btn-kill" onclick="killNode('${node.id}')" style="margin-bottom:5px;">🔴 Kill</button>
+                   <button class="btn-start" style="background:#eab308;" onclick="partitionNode('${node.id}')">⚡ Partition</button>`
                 : `<button class="btn-start" onclick="startNode('${node.id}')">🟢 Start Node</button>`;
 
             card.innerHTML = `
@@ -258,3 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateHealth(); updateEvents(); updateClusterMonitor(); updateReplicationExplorer(); updateLogs();
     }, 2000);
 });
+    window.partitionNode = async function(nodeId) {
+        try { await fetch(`${NODES[nodeId]}/api/admin/partition`, { method: 'POST' }); } catch(e){}
+        setTimeout(updateClusterMonitor, 500);
+    };
