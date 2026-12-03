@@ -1,12 +1,18 @@
 {
-  "node_id": "A",
-  "host": "127.0.0.1",
-  "port": 8101,
-  "db_path": "data/node_a.db",
-  "peer_secret": "gridwatch-dev-secret",
-  "replication_interval_sec": 3.0,
-  "peers": [
-    { "node_id": "B", "base_url": "http://127.0.0.1:8102" },
-    { "node_id": "C", "base_url": "http://127.0.0.1:8103" }
-  ]
+    "node_id": "A",
+    "host": "0.0.0.0",
+    "port": 8101,
+    "db_path": "data/node_a.db",
+    "peer_secret": "gridwatch-dev-secret",
+    "replication_interval_sec": 3.0,
+    "peers": [
+        {
+            "node_id": "B",
+            "base_url": "http://127.0.0.1:8102"
+        },
+        {
+            "node_id": "C",
+            "base_url": "http://127.0.0.1:8103"
+        }
+    ]
 }

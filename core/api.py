@@ -62,6 +62,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 content = f.read()
             self.send_response(200)
             self.send_header("Content-Type", content_type)
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -95,7 +96,6 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"logs": self.server.app_state.get("logs", [])})
             
         elif path == "/api/replication/events":
-            # Check for network partition
             if self.server.app_state.get("is_partitioned"):
                 self._send_json(503, {"error": "Network Partitioned"})
                 return
@@ -109,6 +109,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._serve_file("static/style.css", "text/css")
         elif path == "/app.js":
             self._serve_file("static/app.js", "application/javascript")
+        elif path == "/cluster.json":
+            self._serve_file("static/cluster.json", "application/json")
         else:
             self._send_json(404, {"error": "Not found"})
 
@@ -193,7 +195,6 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(201, {"status": "updated", "event": event})
             
         elif path == "/api/replication/events":
-            # Check for network partition
             if self.server.app_state.get("is_partitioned"):
                 self._send_json(503, {"error": "Network Partitioned"})
                 return
